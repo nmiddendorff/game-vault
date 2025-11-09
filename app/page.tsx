@@ -134,6 +134,7 @@ export default function Home() {
   const [showJumpscare, setShowJumpscare] = useState(false);
   const gameLoopRef = useRef<NodeJS.Timeout | null>(null);
   const blockedCellsRef = useRef<Position[]>([]);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   // Sync blockedCells ref with state
   useEffect(() => {
@@ -344,42 +345,92 @@ export default function Home() {
     showJumpscare,
   ]);
 
+  // Handle direction change (used by both keyboard and swipe)
+  const handleDirectionChange = useCallback(
+    (newDirection: Direction) => {
+      if (gameStatus === "gameOver") return;
+
+      // Prevent reversing into itself
+      if (
+        (newDirection === "UP" && direction === "DOWN") ||
+        (newDirection === "DOWN" && direction === "UP") ||
+        (newDirection === "LEFT" && direction === "RIGHT") ||
+        (newDirection === "RIGHT" && direction === "LEFT")
+      ) {
+        return;
+      }
+
+      setNextDirection(newDirection);
+      if (gameStatus === "paused") setGameStatus("playing");
+    },
+    [direction, gameStatus]
+  );
+
   // Keyboard controls
   useEffect(() => {
     const handleKeyPress = (e: KeyboardEvent) => {
-      if (gameStatus === "gameOver") return;
-
       switch (e.key) {
         case "ArrowUp":
-          if (direction !== "DOWN") {
-            setNextDirection("UP");
-            if (gameStatus === "paused") setGameStatus("playing");
-          }
+          handleDirectionChange("UP");
           break;
         case "ArrowDown":
-          if (direction !== "UP") {
-            setNextDirection("DOWN");
-            if (gameStatus === "paused") setGameStatus("playing");
-          }
+          handleDirectionChange("DOWN");
           break;
         case "ArrowLeft":
-          if (direction !== "RIGHT") {
-            setNextDirection("LEFT");
-            if (gameStatus === "paused") setGameStatus("playing");
-          }
+          handleDirectionChange("LEFT");
           break;
         case "ArrowRight":
-          if (direction !== "LEFT") {
-            setNextDirection("RIGHT");
-            if (gameStatus === "paused") setGameStatus("playing");
-          }
+          handleDirectionChange("RIGHT");
           break;
       }
     };
 
     window.addEventListener("keydown", handleKeyPress);
     return () => window.removeEventListener("keydown", handleKeyPress);
-  }, [direction, gameStatus]);
+  }, [handleDirectionChange]);
+
+  // Touch/swipe handlers
+  const handleTouchStart = useCallback((e: React.TouchEvent) => {
+    const touch = e.touches[0];
+    touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+  }, []);
+
+  const handleTouchEnd = useCallback(
+    (e: React.TouchEvent) => {
+      if (!touchStartRef.current) return;
+
+      const touch = e.changedTouches[0];
+      const deltaX = touch.clientX - touchStartRef.current.x;
+      const deltaY = touch.clientY - touchStartRef.current.y;
+      const minSwipeDistance = 30; // Minimum distance in pixels to register a swipe
+
+      // Check if swipe distance is sufficient
+      if (Math.abs(deltaX) < minSwipeDistance && Math.abs(deltaY) < minSwipeDistance) {
+        touchStartRef.current = null;
+        return;
+      }
+
+      // Determine swipe direction based on which axis has the larger movement
+      if (Math.abs(deltaX) > Math.abs(deltaY)) {
+        // Horizontal swipe
+        if (deltaX > 0) {
+          handleDirectionChange("RIGHT");
+        } else {
+          handleDirectionChange("LEFT");
+        }
+      } else {
+        // Vertical swipe
+        if (deltaY > 0) {
+          handleDirectionChange("DOWN");
+        } else {
+          handleDirectionChange("UP");
+        }
+      }
+
+      touchStartRef.current = null;
+    },
+    [handleDirectionChange]
+  );
 
   // Restart game
   const restartGame = () => {
@@ -474,7 +525,7 @@ export default function Home() {
         {/* Game Board */}
         <div className="bg-black/40 backdrop-blur-sm border-2 border-purple-500/50 rounded-lg p-4 mb-4 shadow-2xl">
           <div
-            className="grid mx-auto"
+            className="grid mx-auto touch-none select-none"
             style={{
               gridTemplateColumns: `repeat(${GRID_SIZE}, minmax(0, 1fr))`,
               width: "100%",
@@ -482,6 +533,9 @@ export default function Home() {
               maxWidth: "600px",
               gap: "0",
             }}
+            onTouchStart={handleTouchStart}
+            onTouchEnd={handleTouchEnd}
+            onTouchMove={(e) => e.preventDefault()} // Prevent scrolling while swiping
           >
             {Array.from({ length: GRID_SIZE * GRID_SIZE }).map((_, index) => {
               const x = index % GRID_SIZE;
@@ -573,14 +627,14 @@ export default function Home() {
         {gameStatus === "paused" && score === 0 && (
           <div className="text-center mt-4">
             <p className="text-purple-300 text-lg font-semibold">
-              Press any arrow key to start!
+              Press any arrow key or swipe to start!
             </p>
           </div>
         )}
 
         {/* Instructions */}
         <div className="text-center mt-6 text-gray-400 text-sm">
-          <p>Use arrow keys to control the snake</p>
+          <p>Use arrow keys or swipe on the grid to control the snake</p>
           <p className="mt-1">Eat food emojis to grow and score!</p>
         </div>
       </div>
